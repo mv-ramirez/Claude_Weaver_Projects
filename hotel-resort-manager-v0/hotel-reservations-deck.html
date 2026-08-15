@@ -1,0 +1,1093 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hotel Resort Manager — Reservations Intelligence</title>
+<style>
+  :root {
+    --purple:   #A100FF;
+    --purple-d: #7B00C4;
+    --cyan:     #01D4FF;
+    --bg:       #08080F;
+    --bg2:      #0F0F1C;
+    --card:     #141425;
+    --border:   rgba(255,255,255,0.08);
+    --text:     #F0F0F8;
+    --text2:    #8890A8;
+    --green:    #10B981;
+    --amber:    #F59E0B;
+    --red:      #EF4444;
+    --blue:     #3B82F6;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #000; font-family: -apple-system, "Segoe UI", BlinkMacSystemFont, system-ui, sans-serif; color: var(--text); }
+
+  /* ── Deck wrapper ── */
+  #deck {
+    position: relative;
+    width: 100vw; height: 100vh;
+    overflow: hidden;
+  }
+
+  /* ── Individual slides ── */
+  .slide {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column;
+    background: var(--bg);
+    opacity: 0;
+    transform: translateX(80px);
+    transition: opacity .45s cubic-bezier(.4,0,.2,1), transform .45s cubic-bezier(.4,0,.2,1);
+    pointer-events: none;
+    padding: 0;
+  }
+  .slide.active {
+    opacity: 1; transform: translateX(0); pointer-events: all;
+  }
+  .slide.exit {
+    opacity: 0; transform: translateX(-80px);
+  }
+
+  /* ── Progress bar ── */
+  #progress-bar {
+    position: fixed; top: 0; left: 0; height: 3px;
+    background: linear-gradient(90deg, var(--purple), var(--cyan));
+    transition: width .4s ease;
+    z-index: 100;
+  }
+
+  /* ── Slide counter ── */
+  #counter {
+    position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 8px;
+    z-index: 100;
+  }
+  .dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: rgba(255,255,255,0.2);
+    cursor: pointer; transition: background .25s, width .25s;
+  }
+  .dot.on { background: var(--purple); width: 20px; border-radius: 3px; }
+
+  /* ── Nav buttons ── */
+  #prev-btn, #next-btn {
+    position: fixed; top: 50%; transform: translateY(-50%);
+    background: rgba(255,255,255,0.05); border: 1px solid var(--border);
+    color: var(--text2); width: 40px; height: 40px; border-radius: 50%;
+    font-size: 16px; cursor: pointer; z-index: 100;
+    transition: background .2s, color .2s;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #prev-btn { left: 16px; }
+  #next-btn { right: 16px; }
+  #prev-btn:hover, #next-btn:hover { background: var(--purple); color: #fff; border-color: var(--purple); }
+
+  /* ── Slide label tag ── */
+  .slide-tag {
+    font-size: 10px; font-weight: 700; letter-spacing: .14em;
+    text-transform: uppercase; color: var(--purple);
+  }
+
+  /* ── Generic layout helpers ── */
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4,1fr); gap: 14px; }
+  .flex   { display: flex; }
+  .flex-col { display: flex; flex-direction: column; }
+  .items-center { align-items: center; }
+  .justify-center { justify-content: center; }
+  .gap-2 { gap: 8px; }
+  .gap-3 { gap: 12px; }
+  .flex-1 { flex: 1; }
+  .w-full { width: 100%; }
+  .mt-auto { margin-top: auto; }
+
+  /* ── Card ── */
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 16px; padding: 24px;
+  }
+  .card-sm { border-radius: 12px; padding: 16px; }
+
+  /* ── KPI tile ── */
+  .kpi { text-align: center; }
+  .kpi .val { font-size: 2.8rem; font-weight: 800; line-height: 1; }
+  .kpi .lbl { font-size: 11px; color: var(--text2); margin-top: 4px; text-transform: uppercase; letter-spacing: .08em; }
+  .kpi .sub { font-size: 12px; color: var(--text2); margin-top: 2px; }
+
+  /* ── Badge ── */
+  .badge {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 3px 10px; border-radius: 100px; font-size: 11px; font-weight: 600;
+    border: 1px solid;
+  }
+  .badge-green  { color: var(--green);  background: rgba(16,185,129,.1); border-color: rgba(16,185,129,.25); }
+  .badge-amber  { color: var(--amber);  background: rgba(245,158,11,.1); border-color: rgba(245,158,11,.25); }
+  .badge-red    { color: var(--red);    background: rgba(239,68,68,.1);  border-color: rgba(239,68,68,.25);  }
+  .badge-purple { color: var(--purple); background: rgba(161,0,255,.1);  border-color: rgba(161,0,255,.25);  }
+  .badge-cyan   { color: var(--cyan);   background: rgba(1,212,255,.1);  border-color: rgba(1,212,255,.25);  }
+  .badge-gray   { color: var(--text2);  background: rgba(255,255,255,.05); border-color: var(--border); }
+
+  /* ── Source dot ── */
+  .src-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+
+  /* ── Bar row ── */
+  .bar-row { display: flex; align-items: center; gap: 10px; }
+  .bar-row .bar-label { font-size: 12px; color: var(--text2); width: 90px; flex-shrink: 0; }
+  .bar-row .bar-track { flex: 1; height: 7px; background: rgba(255,255,255,.07); border-radius: 4px; overflow: hidden; }
+  .bar-row .bar-fill  { height: 100%; border-radius: 4px; }
+  .bar-row .bar-count { font-size: 12px; color: var(--text2); width: 26px; text-align: right; }
+
+  /* ── Table ── */
+  .tbl { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .tbl th { padding: 8px 12px; text-align: left; font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--text2); border-bottom: 1px solid var(--border); }
+  .tbl td { padding: 9px 12px; border-bottom: 1px solid rgba(255,255,255,.04); }
+  .tbl tr:last-child td { border-bottom: none; }
+  .tbl tr:hover td { background: rgba(255,255,255,.025); }
+  .tbl .mono { font-family: "Fira Code", "Cascadia Code", monospace; font-size: 11px; color: var(--text2); }
+
+  /* ── Expanded email row ── */
+  .email-row { background: rgba(161,0,255,.04); border-left: 2px solid rgba(161,0,255,.3); }
+  .email-row td { padding: 10px 16px; }
+
+  /* ── Accent line ── */
+  .accent-line { width: 48px; height: 3px; border-radius: 2px; background: linear-gradient(90deg, var(--purple), var(--cyan)); margin-bottom: 12px; }
+
+  /* ── Headline ── */
+  h1.display { font-size: clamp(2.2rem, 4vw, 3.8rem); font-weight: 800; line-height: 1.1; }
+  h2.title   { font-size: clamp(1.4rem, 2.2vw, 2rem);  font-weight: 700; line-height: 1.2; }
+  h3.section { font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text2); margin-bottom: 16px; }
+
+  /* ── Pill stat row ── */
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: 100px; font-size: 13px; font-weight: 600; background: rgba(255,255,255,.06); border: 1px solid var(--border); }
+  .pill .pill-num { font-size: 18px; font-weight: 800; color: var(--purple); }
+
+  /* ── Tech chip ── */
+  .tech-chip { display: flex; align-items: center; gap: 10px; padding: 14px 18px; background: rgba(255,255,255,.04); border: 1px solid var(--border); border-radius: 12px; }
+  .tech-chip .tc-icon { font-size: 22px; }
+  .tech-chip .tc-name { font-size: 13px; font-weight: 600; }
+  .tech-chip .tc-desc { font-size: 11px; color: var(--text2); }
+
+  /* ── Step list ── */
+  .step-list { list-style: none; display: flex; flex-direction: column; gap: 10px; }
+  .step-list li { display: flex; gap: 12px; align-items: flex-start; font-size: 13px; }
+  .step-num { min-width: 24px; height: 24px; border-radius: 50%; background: var(--purple); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; margin-top: 1px; }
+
+  /* ── SLA chip ── */
+  .sla-ok   { color: var(--green); background: rgba(16,185,129,.08); border-color: rgba(16,185,129,.2); }
+  .sla-warn { color: var(--amber); background: rgba(245,158,11,.08); border-color: rgba(245,158,11,.2); }
+  .sla-over { color: var(--red);   background: rgba(239,68,68,.08);  border-color: rgba(239,68,68,.2); }
+
+  /* ── Fullscreen hint ── */
+  #hint {
+    position: fixed; bottom: 56px; right: 16px; font-size: 10px; color: rgba(255,255,255,.25);
+    z-index: 100; letter-spacing: .05em;
+  }
+</style>
+</head>
+<body>
+
+<div id="progress-bar"></div>
+
+<!-- ════════════════════════════════════════════════════════════════
+     SLIDE 1 — COVER
+════════════════════════════════════════════════════════════════ -->
+<div id="deck">
+<section class="slide active" id="s1">
+  <div style="flex:1; display:grid; grid-template-columns:1fr 1fr; overflow:hidden;">
+
+    <!-- Left: headline -->
+    <div style="display:flex; flex-direction:column; justify-content:center; padding: 64px 56px;">
+      <div class="slide-tag" style="margin-bottom:20px;">Hotel Resort Manager · Weaver Bench Demo</div>
+      <h1 class="display" style="margin-bottom:20px;">
+        Reservations<br>
+        <span style="color:var(--purple);">Intelligence</span><br>
+        Platform
+      </h1>
+      <p style="font-size:15px; color:var(--text2); line-height:1.6; max-width:420px; margin-bottom:28px;">
+        Real-time occupancy tracking, AI-assisted email reservation workflows,
+        and paginated booking management — all in one live dashboard.
+      </p>
+
+      <!-- Kulas agent callout -->
+      <div style="display:flex; align-items:center; gap:14px; padding:14px 18px; margin-bottom:28px; background:rgba(161,0,255,.08); border:1px solid rgba(161,0,255,.3); border-radius:12px; max-width:420px;">
+        <div style="width:40px; height:40px; border-radius:50%; background:linear-gradient(135deg,#A100FF,#01D4FF); display:flex; align-items:center; justify-content:center; font-size:18px; flex-shrink:0;">🤖</div>
+        <div>
+          <div style="font-size:13px; font-weight:700; color:var(--text);">Powered by <span style="color:var(--purple);">Kulas</span></div>
+          <div style="font-size:11px; color:var(--text2); margin-top:2px;">AI Reservations Agent · email intake · booking confirmation · SLA monitoring</div>
+        </div>
+        <span style="margin-left:auto; font-size:9px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--green); background:rgba(16,185,129,.1); border:1px solid rgba(16,185,129,.25); border-radius:100px; padding:3px 8px; white-space:nowrap;">● Active</span>
+      </div>
+
+      <div style="display:flex; gap:12px; flex-wrap:wrap;">
+        <span class="pill"><span class="pill-num">243</span> Active Reservations</span>
+        <span class="pill"><span class="pill-num">72%</span> Occupancy</span>
+        <span class="pill"><span class="pill-num">156</span> Email Threads</span>
+      </div>
+      <div style="margin-top:28px; font-size:11px; color:var(--text2); display:flex; align-items:center; gap:8px;">
+        <span style="width:6px;height:6px;border-radius:50%;background:var(--green);display:inline-block;box-shadow:0 0 8px var(--green);"></span>
+        Hotel World Date: <strong style="color:var(--text);">Dec 2026</strong> &nbsp;·&nbsp; 12× simulation speed
+      </div>
+    </div>
+
+    <!-- Right: visual card grid -->
+    <div style="display:grid; grid-template-rows:1fr 1fr; grid-template-columns:1fr 1fr; gap:16px; padding:40px 40px 40px 0; align-items:stretch;">
+
+      <div class="card" style="border-color:rgba(161,0,255,.2); background:rgba(161,0,255,.04);">
+        <div style="font-size:10px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--purple); margin-bottom:10px;">Occupancy</div>
+        <!-- inline gauge SVG -->
+        <svg width="120" height="70" viewBox="0 0 120 70" style="display:block;margin:0 auto;">
+          <path d="M10,60 A50,50 0 0,1 110,60" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="10" stroke-linecap="round"/>
+          <path d="M10,60 A50,50 0 0,1 110,60" fill="none" stroke="url(#g1)" stroke-width="10" stroke-linecap="round"
+            stroke-dasharray="157" stroke-dashoffset="44"/>
+          <defs>
+            <linearGradient id="g1" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#A100FF"/>
+              <stop offset="100%" stop-color="#01D4FF"/>
+            </linearGradient>
+          </defs>
+          <text x="60" y="58" text-anchor="middle" fill="#F0F0F8" font-size="18" font-weight="800" font-family="system-ui">72%</text>
+          <text x="60" y="68" text-anchor="middle" fill="#8890A8" font-size="8" font-family="system-ui">38/53 rooms</text>
+        </svg>
+      </div>
+
+      <div class="card" style="border-color:rgba(1,212,255,.2); background:rgba(1,212,255,.04);">
+        <div style="font-size:10px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--cyan); margin-bottom:10px;">Revenue KPIs</div>
+        <div style="margin-bottom:8px;">
+          <div style="font-size:10px; color:var(--text2);">ADR</div>
+          <div style="font-size:24px; font-weight:800; color:var(--text);">$285</div>
+        </div>
+        <div>
+          <div style="font-size:10px; color:var(--text2);">RevPAR</div>
+          <div style="font-size:24px; font-weight:800; color:var(--green);">$205</div>
+        </div>
+      </div>
+
+      <div class="card" style="background:rgba(16,185,129,.04); border-color:rgba(16,185,129,.2);">
+        <div style="font-size:10px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--green); margin-bottom:10px;">Email Conversion</div>
+        <div style="font-size:28px; font-weight:800; color:var(--green); margin-bottom:4px;">68%</div>
+        <div style="font-size:11px; color:var(--text2);">email → booking rate</div>
+        <div style="margin-top:8px; font-size:11px; color:var(--text2);">47 ghost confirmations flagged</div>
+      </div>
+
+      <div class="card">
+        <div style="font-size:10px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--text2); margin-bottom:10px;">Booking Sources</div>
+        <div style="display:flex; flex-direction:column; gap:5px; font-size:12px;">
+          <div style="display:flex;justify-content:space-between;"><span><span class="src-dot" style="background:#3B82F6;"></span> Direct</span><span style="color:var(--text2);">38%</span></div>
+          <div style="display:flex;justify-content:space-between;"><span><span class="src-dot" style="background:#A855F7;"></span> OTA</span><span style="color:var(--text2);">26%</span></div>
+          <div style="display:flex;justify-content:space-between;"><span><span class="src-dot" style="background:#10B981;"></span> Corporate</span><span style="color:var(--text2);">18%</span></div>
+          <div style="display:flex;justify-content:space-between;"><span><span class="src-dot" style="background:#F59E0B;"></span> Walk-In</span><span style="color:var(--text2);">12%</span></div>
+          <div style="display:flex;justify-content:space-between;"><span><span class="src-dot" style="background:#94A3B8;"></span> Phone</span><span style="color:var(--text2);">6%</span></div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+  <!-- accent bar at bottom -->
+  <div style="height:4px; background:linear-gradient(90deg, var(--purple), var(--cyan), var(--green));"></div>
+</section>
+
+
+<!-- ════════════════════════════════════════════════════════════════
+     SLIDE 2 — OCCUPANCY & KPIs
+════════════════════════════════════════════════════════════════ -->
+<section class="slide" id="s2">
+  <div style="display:flex; align-items:center; justify-content:space-between; padding:28px 48px 16px; border-bottom:1px solid var(--border);">
+    <div>
+      <div class="slide-tag">02 / Performance Metrics</div>
+      <h2 class="title" style="margin-top:4px;">Occupancy &amp; Revenue KPIs</h2>
+    </div>
+    <div style="display:flex; gap:10px;">
+      <span class="badge badge-green">● Live</span>
+      <span class="badge badge-gray">Hotel World: Dec 2026</span>
+    </div>
+  </div>
+
+  <div style="flex:1; padding:24px 48px; display:grid; grid-template-columns:280px 1fr; gap:24px; overflow:hidden;">
+
+    <!-- Gauge column -->
+    <div style="display:flex; flex-direction:column; gap:20px;">
+      <div class="card" style="text-align:center; flex:1;">
+        <h3 class="section" style="text-align:left;">Today's Occupancy</h3>
+        <svg width="200" height="120" viewBox="0 0 200 120" style="display:block;margin:0 auto;">
+          <path d="M20,105 A80,80 0 0,1 180,105" fill="none" stroke="rgba(255,255,255,.06)" stroke-width="16" stroke-linecap="round"/>
+          <!-- 72% = 0.72 * 251.2 ≈ 181 -->
+          <path d="M20,105 A80,80 0 0,1 180,105" fill="none" stroke="url(#gg)" stroke-width="16" stroke-linecap="round"
+            stroke-dasharray="251" stroke-dashoffset="70"/>
+          <defs>
+            <linearGradient id="gg" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#A100FF"/>
+              <stop offset="100%" stop-color="#01D4FF"/>
+            </linearGradient>
+          </defs>
+          <text x="100" y="94" text-anchor="middle" fill="#F0F0F8" font-size="32" font-weight="800" font-family="system-ui">72%</text>
+          <text x="100" y="112" text-anchor="middle" fill="#8890A8" font-size="11" font-family="system-ui">38 of 53 rooms</text>
+        </svg>
+        <p style="font-size:11px; color:var(--text2); margin-top:8px;">Standard formula: check_in ≤ today &lt; check_out</p>
+      </div>
+    </div>
+
+    <!-- KPI grid + reservation status -->
+    <div style="display:flex; flex-direction:column; gap:20px;">
+
+      <div class="grid-4">
+        <div class="card kpi card-sm">
+          <div class="val" style="color:var(--cyan);">$285</div>
+          <div class="lbl">ADR</div>
+          <div class="sub">avg daily rate</div>
+        </div>
+        <div class="card kpi card-sm">
+          <div class="val" style="color:var(--green);">$205</div>
+          <div class="lbl">RevPAR</div>
+          <div class="sub">rev per avail. room</div>
+        </div>
+        <div class="card kpi card-sm">
+          <div class="val">4.7</div>
+          <div class="lbl">Avg Stay</div>
+          <div class="sub">nights</div>
+        </div>
+        <div class="card kpi card-sm">
+          <div class="val" style="color:var(--purple);">243</div>
+          <div class="lbl">Total Res.</div>
+          <div class="sub">all time</div>
+        </div>
+      </div>
+
+      <!-- Reservation status breakdown -->
+      <div class="card" style="flex:1;">
+        <div style="display:flex; align-items:baseline; justify-content:space-between; margin-bottom:16px;">
+          <h3 class="section" style="margin-bottom:0;">Reservation Status Breakdown</h3>
+          <span style="font-size:10px; color:var(--text2); font-style:italic;">Simulation window: Jul 21 – Dec 23, 2026</span>
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:16px; height:calc(100% - 40px);">
+          <div style="text-align:center; padding:20px; background:rgba(245,158,11,.05); border:1px solid rgba(245,158,11,.15); border-radius:12px;">
+            <div style="font-size:3rem; font-weight:800; color:var(--amber);">45</div>
+            <div style="font-size:12px; color:var(--text2); margin-top:4px;">Confirmed</div>
+            <div style="margin-top:6px; font-size:10px; color:var(--amber); opacity:.8;">Dec 24, 2026 → future</div>
+            <div style="margin-top:8px;"><span class="badge badge-amber">Awaiting arrival</span></div>
+          </div>
+          <div style="text-align:center; padding:20px; background:rgba(16,185,129,.05); border:1px solid rgba(16,185,129,.15); border-radius:12px;">
+            <div style="font-size:3rem; font-weight:800; color:var(--green);">38</div>
+            <div style="font-size:12px; color:var(--text2); margin-top:4px;">Checked In</div>
+            <div style="margin-top:6px; font-size:10px; color:var(--green); opacity:.8;">As of Dec 23, 2026</div>
+            <div style="margin-top:8px;"><span class="badge badge-green">● Currently in-house</span></div>
+          </div>
+          <div style="text-align:center; padding:20px; background:rgba(255,255,255,.03); border:1px solid var(--border); border-radius:12px;">
+            <div style="font-size:3rem; font-weight:800; color:var(--text2);">160</div>
+            <div style="font-size:12px; color:var(--text2); margin-top:4px;">Checked Out</div>
+            <div style="margin-top:6px; font-size:10px; color:var(--text2); opacity:.8;">Jul 21 – Dec 22, 2026</div>
+            <div style="margin-top:8px;"><span class="badge badge-gray">All-time historical</span></div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+  <div style="height:3px; background:linear-gradient(90deg, var(--purple), var(--cyan));"></div>
+</section>
+
+
+<!-- ════════════════════════════════════════════════════════════════
+     SLIDE 3 — BOOKING MIX
+════════════════════════════════════════════════════════════════ -->
+<section class="slide" id="s3">
+  <div style="display:flex; align-items:center; justify-content:space-between; padding:28px 48px 16px; border-bottom:1px solid var(--border);">
+    <div>
+      <div class="slide-tag">03 / Booking Intelligence</div>
+      <h2 class="title" style="margin-top:4px;">Booking Mix &amp; Guest Profiles</h2>
+    </div>
+    <span class="badge badge-purple">Active + Confirmed Reservations</span>
+  </div>
+
+  <div style="flex:1; padding:24px 48px; display:grid; grid-template-columns:1fr 1fr 1fr; gap:24px; overflow:hidden;">
+
+    <!-- Source donut -->
+    <div class="card" style="display:flex; flex-direction:column;">
+      <h3 class="section">Booking Sources</h3>
+      <div style="flex:1; display:flex; align-items:center; justify-content:center;">
+        <svg width="180" height="180" viewBox="0 0 180 180">
+          <!-- Donut: total = 83 rooms active -->
+          <!-- Direct 38% = 31.5, OTA 26% = 21.6, Corporate 18% = 14.9, Walk-in 12% = 10, Phone 6% = 5 -->
+          <!-- circumference at r=60: 2*π*60 ≈ 377 -->
+          <circle cx="90" cy="90" r="60" fill="none" stroke="#3B82F6" stroke-width="20" stroke-linecap="butt"
+            stroke-dasharray="143 377" stroke-dashoffset="-94" transform="rotate(-90 90 90)"/>
+          <circle cx="90" cy="90" r="60" fill="none" stroke="#A855F7" stroke-width="20"
+            stroke-dasharray="98 377" stroke-dashoffset="-237" transform="rotate(-90 90 90)"/>
+          <circle cx="90" cy="90" r="60" fill="none" stroke="#10B981" stroke-width="20"
+            stroke-dasharray="68 377" stroke-dashoffset="-335" transform="rotate(-90 90 90)"/>
+          <circle cx="90" cy="90" r="60" fill="none" stroke="#F59E0B" stroke-width="20"
+            stroke-dasharray="45 377" stroke-dashoffset="-40" transform="rotate(-90 90 90)"/>
+          <circle cx="90" cy="90" r="60" fill="none" stroke="#94A3B8" stroke-width="20"
+            stroke-dasharray="23 377" stroke-dashoffset="5" transform="rotate(-90 90 90)"/>
+          <circle cx="90" cy="90" r="50" fill="var(--card)"/>
+          <text x="90" y="85" text-anchor="middle" fill="#F0F0F8" font-size="18" font-weight="800" font-family="system-ui">83</text>
+          <text x="90" y="99" text-anchor="middle" fill="#8890A8" font-size="10" font-family="system-ui">Active</text>
+        </svg>
+      </div>
+      <div style="display:flex; flex-direction:column; gap:6px; margin-top:8px;">
+        <div class="bar-row">
+          <div class="bar-label"><span class="src-dot" style="background:#3B82F6;margin-right:6px;"></span>Direct</div>
+          <div class="bar-track"><div class="bar-fill" style="width:38%;background:#3B82F6;"></div></div>
+          <div class="bar-count">31</div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-label"><span class="src-dot" style="background:#A855F7;margin-right:6px;"></span>OTA</div>
+          <div class="bar-track"><div class="bar-fill" style="width:26%;background:#A855F7;"></div></div>
+          <div class="bar-count">22</div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-label"><span class="src-dot" style="background:#10B981;margin-right:6px;"></span>Corporate</div>
+          <div class="bar-track"><div class="bar-fill" style="width:18%;background:#10B981;"></div></div>
+          <div class="bar-count">15</div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-label"><span class="src-dot" style="background:#F59E0B;margin-right:6px;"></span>Walk-In</div>
+          <div class="bar-track"><div class="bar-fill" style="width:12%;background:#F59E0B;"></div></div>
+          <div class="bar-count">10</div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-label"><span class="src-dot" style="background:#94A3B8;margin-right:6px;"></span>Phone</div>
+          <div class="bar-track"><div class="bar-fill" style="width:6%;background:#94A3B8;"></div></div>
+          <div class="bar-count">5</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Stay duration -->
+    <div class="card" style="display:flex; flex-direction:column;">
+      <h3 class="section">Stay Duration</h3>
+      <div style="display:flex; align-items:baseline; gap:8px; margin-bottom:16px;">
+        <span style="font-size:3.4rem; font-weight:800; color:var(--text);">4.7</span>
+        <span style="font-size:14px; color:var(--text2);">avg nights</span>
+      </div>
+      <div style="display:flex; flex-direction:column; gap:10px; flex:1;">
+        <div class="bar-row">
+          <div class="bar-label">1–2 nights</div>
+          <div class="bar-track"><div class="bar-fill" style="width:28%;background:#3B82F6;"></div></div>
+          <div class="bar-count">23</div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-label">3–5 nights</div>
+          <div class="bar-track"><div class="bar-fill" style="width:45%;background:#10B981;"></div></div>
+          <div class="bar-count">37</div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-label">6–9 nights</div>
+          <div class="bar-track"><div class="bar-fill" style="width:20%;background:#F59E0B;"></div></div>
+          <div class="bar-count">17</div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-label">10+ nights</div>
+          <div class="bar-track"><div class="bar-fill" style="width:7%;background:#A855F7;"></div></div>
+          <div class="bar-count">6</div>
+        </div>
+      </div>
+
+      <!-- 7-day arrivals mini-chart -->
+      <div style="margin-top:20px;">
+        <div style="font-size:10px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--text2); margin-bottom:10px;">7-Day Arrivals vs. Departures</div>
+        <svg width="100%" height="60" viewBox="0 0 280 60" preserveAspectRatio="none" style="overflow:visible;">
+          <!-- Arrivals bars (blue) -->
+          <rect x="0"   y="28" width="30" height="20" rx="3" fill="#3B82F6" opacity=".7"/>
+          <rect x="40"  y="20" width="30" height="28" rx="3" fill="#3B82F6" opacity=".7"/>
+          <rect x="80"  y="32" width="30" height="16" rx="3" fill="#3B82F6" opacity=".7"/>
+          <rect x="120" y="24" width="30" height="24" rx="3" fill="#3B82F6" opacity=".7"/>
+          <rect x="160" y="36" width="30" height="12" rx="3" fill="#3B82F6" opacity=".7"/>
+          <rect x="200" y="28" width="30" height="20" rx="3" fill="#3B82F6" opacity=".7"/>
+          <rect x="240" y="16" width="30" height="32" rx="3" fill="#3B82F6" opacity=".7"/>
+          <!-- Departures bars (red) -->
+          <rect x="0"   y="12" width="30" height="14" rx="3" fill="#EF4444" opacity=".5"/>
+          <rect x="40"  y="4"  width="30" height="14" rx="3" fill="#EF4444" opacity=".5"/>
+          <rect x="80"  y="18" width="30" height="12" rx="3" fill="#EF4444" opacity=".5"/>
+          <rect x="120" y="8"  width="30" height="14" rx="3" fill="#EF4444" opacity=".5"/>
+          <rect x="160" y="22" width="30" height="12" rx="3" fill="#EF4444" opacity=".5"/>
+          <rect x="200" y="14" width="30" height="12" rx="3" fill="#EF4444" opacity=".5"/>
+          <rect x="240" y="6"  width="30" height="8"  rx="3" fill="#EF4444" opacity=".5"/>
+        </svg>
+        <div style="display:flex; gap:16px; margin-top:4px;">
+          <span style="font-size:10px; color:#3B82F6; display:flex; align-items:center; gap:4px;"><span style="width:10px;height:6px;background:#3B82F6;border-radius:2px;display:inline-block;opacity:.7"></span>Arrivals</span>
+          <span style="font-size:10px; color:#EF4444; display:flex; align-items:center; gap:4px;"><span style="width:10px;height:6px;background:#EF4444;border-radius:2px;display:inline-block;opacity:.5"></span>Departures</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Loyalty tiers -->
+    <div class="card" style="display:flex; flex-direction:column; gap:20px;">
+      <div>
+        <h3 class="section">Loyalty Tiers</h3>
+        <div class="grid-2" style="gap:10px;">
+          <div style="text-align:center; padding:16px; background:rgba(168,85,247,.06); border:1px solid rgba(168,85,247,.2); border-radius:12px;">
+            <div style="font-size:2.2rem; font-weight:800; color:#C084FC;">14</div>
+            <div style="font-size:11px; color:var(--text2); margin-top:4px;">Platinum</div>
+          </div>
+          <div style="text-align:center; padding:16px; background:rgba(245,158,11,.06); border:1px solid rgba(245,158,11,.2); border-radius:12px;">
+            <div style="font-size:2.2rem; font-weight:800; color:var(--amber);">31</div>
+            <div style="font-size:11px; color:var(--text2); margin-top:4px;">Gold</div>
+          </div>
+          <div style="text-align:center; padding:16px; background:rgba(148,163,184,.06); border:1px solid rgba(148,163,184,.2); border-radius:12px;">
+            <div style="font-size:2.2rem; font-weight:800; color:#94A3B8;">52</div>
+            <div style="font-size:11px; color:var(--text2); margin-top:4px;">Silver</div>
+          </div>
+          <div style="text-align:center; padding:16px; background:rgba(255,255,255,.03); border:1px solid var(--border); border-radius:12px;">
+            <div style="font-size:2.2rem; font-weight:800; color:var(--text2);">123</div>
+            <div style="font-size:11px; color:var(--text2); margin-top:4px;">Standard</div>
+          </div>
+        </div>
+      </div>
+      <div style="flex:1; background:rgba(161,0,255,.04); border:1px solid rgba(161,0,255,.15); border-radius:12px; padding:16px;">
+        <div style="font-size:10px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--purple); margin-bottom:10px;">Loyalty Revenue Impact</div>
+        <div style="display:flex; flex-direction:column; gap:8px; font-size:12px;">
+          <div style="display:flex; justify-content:space-between;">
+            <span style="color:var(--text2);">Platinum avg rate</span>
+            <span style="font-weight:700; color:#C084FC;">$412 / night</span>
+          </div>
+          <div style="display:flex; justify-content:space-between;">
+            <span style="color:var(--text2);">Gold avg rate</span>
+            <span style="font-weight:700; color:var(--amber);">$318 / night</span>
+          </div>
+          <div style="display:flex; justify-content:space-between;">
+            <span style="color:var(--text2);">Advance booking %</span>
+            <span style="font-weight:700; color:var(--text);">62%</span>
+          </div>
+          <div style="height:1px; background:var(--border); margin:4px 0;"></div>
+          <div style="display:flex; justify-content:space-between;">
+            <span style="color:var(--text2);">Down payment collected</span>
+            <span style="font-weight:700; color:var(--green);">$127,400</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+  <div style="height:3px; background:linear-gradient(90deg, var(--purple), var(--cyan));"></div>
+</section>
+
+
+<!-- ════════════════════════════════════════════════════════════════
+     SLIDE 4 — EMAIL INTELLIGENCE
+════════════════════════════════════════════════════════════════ -->
+<section class="slide" id="s4">
+  <div style="display:flex; align-items:center; justify-content:space-between; padding:28px 48px 16px; border-bottom:1px solid var(--border);">
+    <div>
+      <div class="slide-tag">04 / Email Intelligence</div>
+      <h2 class="title" style="margin-top:4px;">SLA Tracking &amp; Conversion Funnel</h2>
+    </div>
+    <div style="display:flex; gap:8px;">
+      <span class="badge badge-red">8 Escalated</span>
+      <span class="badge badge-amber">42 Open</span>
+    </div>
+  </div>
+
+  <div style="flex:1; padding:24px 48px; display:grid; grid-template-columns:1fr 1fr 1fr; gap:24px; overflow:hidden;">
+
+    <!-- SLA by status -->
+    <div class="card" style="display:flex; flex-direction:column; gap:12px;">
+      <h3 class="section">SLA Status (Hotel-World Time)</h3>
+      <div style="display:flex; flex-direction:column; gap:8px; flex:1;">
+        <div style="display:flex; align-items:center; justify-content:space-between; padding:12px 14px; background:rgba(59,130,246,.06); border:1px solid rgba(59,130,246,.2); border-radius:10px;">
+          <div>
+            <span style="font-size:22px; font-weight:800; color:#3B82F6;">42</span>
+            <span style="font-size:12px; color:var(--text2); margin-left:8px;">Open / Received</span>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:10px; color:var(--text2);">SLA 4h</div>
+            <span class="badge badge-red" style="font-size:10px;">9 overdue</span>
+          </div>
+        </div>
+        <div style="display:flex; align-items:center; justify-content:space-between; padding:12px 14px; background:rgba(245,158,11,.06); border:1px solid rgba(245,158,11,.2); border-radius:10px;">
+          <div>
+            <span style="font-size:22px; font-weight:800; color:var(--amber);">18</span>
+            <span style="font-size:12px; color:var(--text2); margin-left:8px;">Pending Review</span>
+          </div>
+          <div style="font-size:10px; color:var(--text2);">SLA 2h</div>
+        </div>
+        <div style="display:flex; align-items:center; justify-content:space-between; padding:12px 14px; background:rgba(16,185,129,.06); border:1px solid rgba(16,185,129,.2); border-radius:10px;">
+          <div>
+            <span style="font-size:22px; font-weight:800; color:var(--green);">61</span>
+            <span style="font-size:12px; color:var(--text2); margin-left:8px;">Confirmed</span>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:10px; color:var(--text2);">SLA 24h</div>
+            <span class="badge badge-amber" style="font-size:10px;">5 near-SLA</span>
+          </div>
+        </div>
+        <div style="display:flex; align-items:center; justify-content:space-between; padding:12px 14px; background:rgba(239,68,68,.06); border:1px solid rgba(239,68,68,.2); border-radius:10px;">
+          <div>
+            <span style="font-size:22px; font-weight:800; color:var(--red);">8</span>
+            <span style="font-size:12px; color:var(--text2); margin-left:8px;">Escalated</span>
+          </div>
+          <div style="font-size:10px; color:var(--text2);">SLA 1h</div>
+        </div>
+        <div style="display:flex; align-items:center; justify-content:space-between; padding:12px 14px; background:rgba(255,255,255,.03); border:1px solid var(--border); border-radius:10px;">
+          <div>
+            <span style="font-size:22px; font-weight:800; color:var(--text2);">27</span>
+            <span style="font-size:12px; color:var(--text2); margin-left:8px;">Closed</span>
+          </div>
+          <div style="font-size:10px; color:var(--text2);">Resolved</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Conversion donut -->
+    <div class="card" style="display:flex; flex-direction:column; align-items:center;">
+      <h3 class="section" style="align-self:flex-start;">Email → Booking Conversion</h3>
+      <svg width="180" height="180" viewBox="0 0 180 180" style="flex-shrink:0;">
+        <!-- 68% = 0.68 * 377 ≈ 256 (green), 32% = 121 (red) -->
+        <circle cx="90" cy="90" r="60" fill="none" stroke="#10B981" stroke-width="22"
+          stroke-dasharray="256 377" stroke-dashoffset="94" transform="rotate(-90 90 90)"/>
+        <circle cx="90" cy="90" r="60" fill="none" stroke="#EF4444" stroke-width="22"
+          stroke-dasharray="121 377" stroke-dashoffset="-162" transform="rotate(-90 90 90)"/>
+        <circle cx="90" cy="90" r="49" fill="var(--card)"/>
+        <text x="90" y="83" text-anchor="middle" fill="#10B981" font-size="26" font-weight="800" font-family="system-ui">68%</text>
+        <text x="90" y="100" text-anchor="middle" fill="#8890A8" font-size="10" font-family="system-ui">Conv. rate</text>
+      </svg>
+      <div style="width:100%; display:flex; flex-direction:column; gap:10px; margin-top:8px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; padding:10px 12px; background:rgba(16,185,129,.06); border:1px solid rgba(16,185,129,.2); border-radius:8px;">
+          <div>
+            <div style="font-size:10px; color:var(--green); font-weight:700; letter-spacing:.06em; text-transform:uppercase;">Confirmed &amp; Booked</div>
+            <div style="font-size:11px; color:var(--text2); margin-top:2px;">Email led to reservation</div>
+          </div>
+          <span style="font-size:26px; font-weight:800; color:var(--green);">61</span>
+        </div>
+        <div style="display:flex; align-items:center; justify-content:space-between; padding:10px 12px; background:rgba(239,68,68,.06); border:1px solid rgba(239,68,68,.2); border-radius:8px;">
+          <div>
+            <div style="font-size:10px; color:var(--red); font-weight:700; letter-spacing:.06em; text-transform:uppercase;">Ghost Confirmations</div>
+            <div style="font-size:11px; color:var(--text2); margin-top:2px;">Closed with no booking</div>
+          </div>
+          <span style="font-size:26px; font-weight:800; color:var(--red);">47</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- SLA chip explainer -->
+    <div class="card" style="display:flex; flex-direction:column; gap:16px;">
+      <h3 class="section">Live SLA Chips</h3>
+      <p style="font-size:13px; color:var(--text2); line-height:1.6;">
+        Every email thread shows a real-time SLA countdown chip computed in <em>hotel-world time</em> (12× real speed). Chips auto-update as time passes.
+      </p>
+      <div style="display:flex; flex-direction:column; gap:8px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; padding:8px 12px; background:rgba(255,255,255,.03); border:1px solid var(--border); border-radius:8px;">
+          <span style="font-size:12px; color:var(--text2);">→ Received thread</span>
+          <span class="badge" style="border:1px solid;color:var(--green);background:rgba(16,185,129,.08);border-color:rgba(16,185,129,.25);font-size:10px;">2.4h left</span>
+        </div>
+        <div style="display:flex; align-items:center; justify-content:space-between; padding:8px 12px; background:rgba(255,255,255,.03); border:1px solid var(--border); border-radius:8px;">
+          <span style="font-size:12px; color:var(--text2);">→ Confirmed thread</span>
+          <span class="badge" style="border:1px solid;color:var(--amber);background:rgba(245,158,11,.08);border-color:rgba(245,158,11,.25);font-size:10px;">5.1h left</span>
+        </div>
+        <div style="display:flex; align-items:center; justify-content:space-between; padding:8px 12px; background:rgba(255,255,255,.03); border:1px solid var(--border); border-radius:8px;">
+          <span style="font-size:12px; color:var(--text2);">→ Escalated thread</span>
+          <span class="badge" style="border:1px solid;color:var(--red);background:rgba(239,68,68,.08);border-color:rgba(239,68,68,.25);font-size:10px;">SLA Breached</span>
+        </div>
+      </div>
+      <div style="margin-top:auto; padding:14px; background:rgba(161,0,255,.05); border:1px solid rgba(161,0,255,.2); border-radius:10px;">
+        <div style="font-size:10px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--purple); margin-bottom:8px;">SLA Limits</div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; font-size:11px; color:var(--text2);">
+          <span>Open / Received</span><span style="text-align:right; color:var(--text);">4 hotel-hrs</span>
+          <span>Pending Review</span><span style="text-align:right; color:var(--text);">2 hotel-hrs</span>
+          <span>Confirmed</span><span style="text-align:right; color:var(--text);">24 hotel-hrs</span>
+          <span>Escalated</span><span style="text-align:right; color:var(--text);">1 hotel-hr</span>
+        </div>
+      </div>
+    </div>
+
+  </div>
+  <div style="height:3px; background:linear-gradient(90deg, var(--purple), var(--cyan));"></div>
+</section>
+
+
+<!-- ════════════════════════════════════════════════════════════════
+     SLIDE 5 — RESERVATIONS TABLE
+════════════════════════════════════════════════════════════════ -->
+<section class="slide" id="s5">
+  <div style="display:flex; align-items:center; justify-content:space-between; padding:28px 48px 16px; border-bottom:1px solid var(--border);">
+    <div>
+      <div class="slide-tag">05 / Reservations Table</div>
+      <h2 class="title" style="margin-top:4px;">Paginated List with Collapsible Email Threads</h2>
+    </div>
+    <span class="badge badge-cyan">50 items per page</span>
+  </div>
+
+  <div style="flex:1; padding:24px 48px; display:flex; flex-direction:column; gap:16px; overflow:hidden;">
+
+    <!-- Table mockup -->
+    <div style="flex:1; background:var(--card); border:1px solid var(--border); border-radius:14px; overflow:hidden; display:flex; flex-direction:column;">
+      <!-- table header -->
+      <div style="background:rgba(255,255,255,.03); border-bottom:1px solid var(--border); display:grid; grid-template-columns:32px 110px 160px 60px 90px 90px 60px 110px 80px 80px 60px 80px; gap:0; padding:0 4px;">
+        <div style="padding:10px 4px;"></div>
+        <div style="padding:10px 8px; font-size:9px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--text2);">Booking</div>
+        <div style="padding:10px 8px; font-size:9px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--text2);">Guest</div>
+        <div style="padding:10px 8px; font-size:9px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--text2);">Room</div>
+        <div style="padding:10px 8px; font-size:9px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--text2);">Check-in</div>
+        <div style="padding:10px 8px; font-size:9px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--text2);">Check-out</div>
+        <div style="padding:10px 8px; font-size:9px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--text2);">Nights</div>
+        <div style="padding:10px 8px; font-size:9px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--text2);">Status</div>
+        <div style="padding:10px 8px; font-size:9px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--text2);">Source</div>
+        <div style="padding:10px 8px; font-size:9px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--text2);">Rate</div>
+        <div style="padding:10px 8px; font-size:9px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--text2);">Adults</div>
+        <div style="padding:10px 8px; font-size:9px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--text2);">Loyalty</div>
+      </div>
+
+      <!-- Row 1 — normal -->
+      <div style="display:grid; grid-template-columns:32px 110px 160px 60px 90px 90px 60px 110px 80px 80px 60px 80px; border-bottom:1px solid rgba(255,255,255,.04); padding:0 4px; align-items:center; cursor:pointer;" onmouseenter="this.style.background='rgba(255,255,255,.02)'" onmouseleave="this.style.background=''">
+        <div style="padding:10px 4px; text-align:center; color:var(--text2); font-size:12px;">›</div>
+        <div style="padding:10px 8px; font-family:monospace; font-size:10px; color:var(--text2);">RES-0042</div>
+        <div style="padding:10px 8px;"><div style="font-size:12px; color:var(--text);">Hiroshi Lopez</div><div style="font-size:10px; color:var(--text2);">h.lopez@email.com</div></div>
+        <div style="padding:10px 8px; font-size:13px; font-weight:700; color:var(--text); text-align:center;">506</div>
+        <div style="padding:10px 8px; font-size:12px; color:var(--text2);">Dec 20</div>
+        <div style="padding:10px 8px; font-size:12px; color:var(--text2);">Dec 26</div>
+        <div style="padding:10px 8px; font-size:12px; color:var(--text2); text-align:center;">6</div>
+        <div style="padding:10px 8px;"><span class="badge badge-green" style="font-size:10px;">Checked In</span></div>
+        <div style="padding:10px 8px; font-size:11px; font-weight:600; color:#3B82F6;">Direct</div>
+        <div style="padding:10px 8px; font-size:12px; color:var(--text);">$320</div>
+        <div style="padding:10px 8px; font-size:12px; color:var(--text2); text-align:center;">2</div>
+        <div style="padding:10px 8px; font-size:11px; font-weight:600; color:#C084FC;">Platinum</div>
+      </div>
+
+      <!-- Row 2 — expanded -->
+      <div style="display:grid; grid-template-columns:32px 110px 160px 60px 90px 90px 60px 110px 80px 80px 60px 80px; border-bottom:1px solid rgba(255,255,255,.04); padding:0 4px; align-items:center; cursor:pointer; background:rgba(161,0,255,.04);" onmouseenter="this.style.background='rgba(161,0,255,.06)'" onmouseleave="this.style.background='rgba(161,0,255,.04)'">
+        <div style="padding:10px 4px; text-align:center; color:var(--purple); font-size:12px;">⌄</div>
+        <div style="padding:10px 8px; font-family:monospace; font-size:10px; color:var(--text2);">RES-0078</div>
+        <div style="padding:10px 8px;"><div style="font-size:12px; color:var(--text);">Amara Osei</div><div style="font-size:10px; color:var(--text2);">a.osei@corp.io</div></div>
+        <div style="padding:10px 8px; font-size:13px; font-weight:700; color:var(--text); text-align:center;">312</div>
+        <div style="padding:10px 8px; font-size:12px; color:var(--text2);">Dec 22</div>
+        <div style="padding:10px 8px; font-size:12px; color:var(--text2);">Dec 27</div>
+        <div style="padding:10px 8px; font-size:12px; color:var(--text2); text-align:center;">5</div>
+        <div style="padding:10px 8px;"><span class="badge badge-amber" style="font-size:10px;">Confirmed</span></div>
+        <div style="padding:10px 8px; font-size:11px; font-weight:600; color:#10B981;">Corporate</div>
+        <div style="padding:10px 8px; font-size:12px; color:var(--text);">$415</div>
+        <div style="padding:10px 8px; font-size:12px; color:var(--text2); text-align:center;">1</div>
+        <div style="padding:10px 8px; font-size:11px; font-weight:600; color:var(--amber);">Gold</div>
+      </div>
+
+      <!-- Expanded email thread row -->
+      <div style="border-bottom:1px solid rgba(255,255,255,.04); background:rgba(161,0,255,.03); border-left:2px solid rgba(161,0,255,.3);">
+        <div style="padding:12px 20px; display:flex; align-items:start; gap:12px;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8890A8" stroke-width="2" style="margin-top:2px; flex-shrink:0;"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+          <div style="flex:1;">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px;">
+              <span style="font-size:13px; font-weight:600; color:var(--text);">Re: Corporate rate confirmation — Amara Osei, Dec 22–27</span>
+              <span class="badge" style="border:1px solid; color:var(--green); background:rgba(16,185,129,.08); border-color:rgba(16,185,129,.25); font-size:10px;">confirmed</span>
+              <span class="badge" style="border:1px solid; color:var(--amber); background:rgba(245,158,11,.08); border-color:rgba(245,158,11,.25); font-size:10px;">8.3h left</span>
+            </div>
+            <div style="display:flex; gap:20px; font-size:11px; color:var(--text2);">
+              <span>a.osei@corp.io</span>
+              <span>3 messages</span>
+              <span>Last activity: Dec 22 2026, 14:37</span>
+              <span style="font-family:monospace; font-size:10px;">THR-20261222-0078</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Row 3 — normal -->
+      <div style="display:grid; grid-template-columns:32px 110px 160px 60px 90px 90px 60px 110px 80px 80px 60px 80px; border-bottom:1px solid rgba(255,255,255,.04); padding:0 4px; align-items:center; cursor:pointer;" onmouseenter="this.style.background='rgba(255,255,255,.02)'" onmouseleave="this.style.background=''">
+        <div style="padding:10px 4px; text-align:center; color:var(--text2); font-size:12px;">›</div>
+        <div style="padding:10px 8px; font-family:monospace; font-size:10px; color:var(--text2);">RES-0091</div>
+        <div style="padding:10px 8px;"><div style="font-size:12px; color:var(--text);">Yuki Tanaka</div><div style="font-size:10px; color:var(--text2);">yuki.t@hotel.jp</div></div>
+        <div style="padding:10px 8px; font-size:13px; font-weight:700; color:var(--text); text-align:center;">201</div>
+        <div style="padding:10px 8px; font-size:12px; color:var(--text2);">Dec 21</div>
+        <div style="padding:10px 8px; font-size:12px; color:var(--text2);">Dec 23</div>
+        <div style="padding:10px 8px; font-size:12px; color:var(--text2); text-align:center;">2</div>
+        <div style="padding:10px 8px;"><span class="badge badge-green" style="font-size:10px;">Checked In</span></div>
+        <div style="padding:10px 8px; font-size:11px; font-weight:600; color:#A855F7;">OTA</div>
+        <div style="padding:10px 8px; font-size:12px; color:var(--text);">$245</div>
+        <div style="padding:10px 8px; font-size:12px; color:var(--text2); text-align:center;">2</div>
+        <div style="padding:10px 8px; font-size:11px; font-weight:600; color:#94A3B8;">Silver</div>
+      </div>
+
+      <!-- "and 47 more" row -->
+      <div style="padding:10px 20px; color:var(--text2); font-size:12px; font-style:italic;">
+        + 47 more reservations on this page…
+      </div>
+
+      <!-- Spacer -->
+      <div style="flex:1;"></div>
+
+      <!-- Pagination footer -->
+      <div style="padding:10px 16px; border-top:1px solid var(--border); background:rgba(255,255,255,.02); display:flex; align-items:center; justify-content:space-between;">
+        <span style="font-size:11px; color:var(--text2);">Showing 1–50 of 243 reservations</span>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <button style="padding:4px 10px; border-radius:6px; border:1px solid var(--border); background:rgba(255,255,255,.04); color:var(--text2); font-size:11px; cursor:not-allowed; opacity:.4;">← Prev</button>
+          <span style="font-size:11px; color:var(--text2);">Page 1 of 5</span>
+          <button style="padding:4px 10px; border-radius:6px; border:1px solid var(--border); background:rgba(255,255,255,.04); color:var(--text); font-size:11px; cursor:pointer;">Next →</button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+  <div style="height:3px; background:linear-gradient(90deg, var(--purple), var(--cyan));"></div>
+</section>
+
+
+<!-- ════════════════════════════════════════════════════════════════
+     SLIDE 6 — ARCHITECTURE
+════════════════════════════════════════════════════════════════ -->
+<section class="slide" id="s6">
+  <div style="display:flex; align-items:center; justify-content:space-between; padding:28px 48px 16px; border-bottom:1px solid var(--border);">
+    <div>
+      <div class="slide-tag">06 / Architecture</div>
+      <h2 class="title" style="margin-top:4px;">Technology Stack</h2>
+    </div>
+    <span class="badge badge-gray">Full-stack · Self-contained</span>
+  </div>
+
+  <div style="flex:1; padding:24px 48px; display:grid; grid-template-columns:1fr 1fr; gap:24px; overflow:hidden;">
+
+    <!-- Stack cards -->
+    <div style="display:flex; flex-direction:column; gap:14px;">
+      <h3 class="section">Core Stack</h3>
+      <div style="display:flex; flex-direction:column; gap:10px;">
+        <div class="tech-chip">
+          <span class="tc-icon">⚡</span>
+          <div>
+            <div class="tc-name">FastAPI + SQLite (WAL)</div>
+            <div class="tc-desc">REST API · async endpoints · overlap validation · WAL mode for concurrent reads</div>
+          </div>
+        </div>
+        <div class="tech-chip">
+          <span class="tc-icon">⚛️</span>
+          <div>
+            <div class="tc-name">React 18 + TypeScript + Vite</div>
+            <div class="tc-desc">SPA · useMemo/useEffect hooks · real-time polling · Tailwind CSS design system</div>
+          </div>
+        </div>
+        <div class="tech-chip">
+          <span class="tc-icon">🤖</span>
+          <div>
+            <div class="tc-name">Groq LLM · AgentFlow</div>
+            <div class="tc-desc">Email reservation agent · thread management · booking confirmation workflows</div>
+          </div>
+        </div>
+        <div class="tech-chip">
+          <span class="tc-icon">⏱️</span>
+          <div>
+            <div class="tc-name">Hotel World Time Engine</div>
+            <div class="tc-desc">12× speed simulation · anchor 2026-07-21 · real-time SLA countdowns</div>
+          </div>
+        </div>
+        <div class="tech-chip">
+          <span class="tc-icon">📊</span>
+          <div>
+            <div class="tc-name">Recharts · Custom SVG</div>
+            <div class="tc-desc">GaugeChart · DonutChart · BarChart · collapsible panels</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Data flow + key features -->
+    <div style="display:flex; flex-direction:column; gap:16px;">
+      <h3 class="section">Key Reservations Features</h3>
+
+      <ul class="step-list">
+        <li>
+          <div class="step-num">1</div>
+          <div>
+            <div style="font-size:13px; font-weight:600; color:var(--text);">Standard Hotel Occupancy Formula</div>
+            <div style="font-size:12px; color:var(--text2); margin-top:2px;">check_in ≤ today &lt; check_out — not just Checked-In count</div>
+          </div>
+        </li>
+        <li>
+          <div class="step-num">2</div>
+          <div>
+            <div style="font-size:13px; font-weight:600; color:var(--text);">Overlap Booking Prevention</div>
+            <div style="font-size:12px; color:var(--text2); margin-top:2px;">HTTP 409 on double-book — validated on all create + walk-in endpoints</div>
+          </div>
+        </li>
+        <li>
+          <div class="step-num">3</div>
+          <div>
+            <div style="font-size:13px; font-weight:600; color:var(--text);">Paginated Table (50/page)</div>
+            <div style="font-size:12px; color:var(--text2); margin-top:2px;">Page resets on filter/sort change · showing X–Y of Z counter</div>
+          </div>
+        </li>
+        <li>
+          <div class="step-num">4</div>
+          <div>
+            <div style="font-size:13px; font-weight:600; color:var(--text);">Collapsible Email Threads</div>
+            <div style="font-size:12px; color:var(--text2); margin-top:2px;">Each row expands to show linked thread · subject · status · live SLA chip</div>
+          </div>
+        </li>
+        <li>
+          <div class="step-num">5</div>
+          <div>
+            <div style="font-size:13px; font-weight:600; color:var(--text);">Email → Conversion Metrics</div>
+            <div style="font-size:12px; color:var(--text2); margin-top:2px;">Ghost confirmation detection · booked vs closed-without-booking donut</div>
+          </div>
+        </li>
+        <li>
+          <div class="step-num">6</div>
+          <div>
+            <div style="font-size:13px; font-weight:600; color:var(--text);">9-Month Room Availability Calendar</div>
+            <div style="font-size:12px; color:var(--text2); margin-top:2px;">Visual per-room stay blocks · work order conflicts highlighted</div>
+          </div>
+        </li>
+      </ul>
+    </div>
+
+  </div>
+  <div style="height:3px; background:linear-gradient(90deg, var(--purple), var(--cyan));"></div>
+</section>
+
+
+<!-- ════════════════════════════════════════════════════════════════
+     SLIDE 7 — WHAT'S NEXT
+════════════════════════════════════════════════════════════════ -->
+<section class="slide" id="s7">
+  <div style="flex:1; display:grid; grid-template-columns:1fr 1fr; overflow:hidden;">
+
+    <!-- Left: heading + roadmap -->
+    <div style="display:flex; flex-direction:column; justify-content:center; padding:64px 56px;">
+      <div class="slide-tag" style="margin-bottom:16px;">07 / What's Next</div>
+      <div class="accent-line"></div>
+      <h2 class="title" style="margin-bottom:24px;">Roadmap &amp; Opportunities</h2>
+
+      <ul class="step-list">
+        <li>
+          <div class="step-num" style="background:var(--cyan); color:#000;">→</div>
+          <div>
+            <div style="font-size:13px; font-weight:600; color:var(--text);">AI Rate Recommendations</div>
+            <div style="font-size:12px; color:var(--text2);">Groq-powered dynamic pricing based on occupancy trends</div>
+          </div>
+        </li>
+        <li>
+          <div class="step-num" style="background:var(--cyan); color:#000;">→</div>
+          <div>
+            <div style="font-size:13px; font-weight:600; color:var(--text);">Guest Messaging Automation</div>
+            <div style="font-size:12px; color:var(--text2);">Pre-arrival / check-in / check-out automated workflows</div>
+          </div>
+        </li>
+        <li>
+          <div class="step-num" style="background:var(--cyan); color:#000;">→</div>
+          <div>
+            <div style="font-size:13px; font-weight:600; color:var(--text);">Revenue Forecasting</div>
+            <div style="font-size:12px; color:var(--text2);">30/60/90-day projections from confirmed + pipeline bookings</div>
+          </div>
+        </li>
+        <li>
+          <div class="step-num" style="background:var(--cyan); color:#000;">→</div>
+          <div>
+            <div style="font-size:13px; font-weight:600; color:var(--text);">Channel Manager Integration</div>
+            <div style="font-size:12px; color:var(--text2);">Real-time OTA sync, rate parity, inventory push</div>
+          </div>
+        </li>
+      </ul>
+
+      <div style="margin-top:36px; font-size:13px; color:var(--text2);">
+        Built for <strong style="color:var(--text);">Weaver Bench</strong> — Accenture Technology
+      </div>
+    </div>
+
+    <!-- Right: summary stats -->
+    <div style="display:flex; flex-direction:column; justify-content:center; padding:48px 48px 48px 0; gap:16px;">
+      <div class="card" style="border-color:rgba(161,0,255,.25); background:rgba(161,0,255,.04);">
+        <div style="font-size:10px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:var(--purple); margin-bottom:14px;">Platform Snapshot</div>
+        <div class="grid-2" style="gap:12px;">
+          <div class="kpi">
+            <div class="val" style="color:var(--purple); font-size:2.2rem;">243</div>
+            <div class="lbl">Reservations</div>
+          </div>
+          <div class="kpi">
+            <div class="val" style="color:var(--cyan); font-size:2.2rem;">72%</div>
+            <div class="lbl">Occupancy</div>
+          </div>
+          <div class="kpi">
+            <div class="val" style="color:var(--green); font-size:2.2rem;">68%</div>
+            <div class="lbl">Email Conv.</div>
+          </div>
+          <div class="kpi">
+            <div class="val" style="color:var(--amber); font-size:2.2rem;">156</div>
+            <div class="lbl">Threads</div>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div style="font-size:10px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:var(--text2); margin-bottom:12px;">Implemented This Sprint</div>
+        <div style="display:flex; flex-direction:column; gap:7px; font-size:12px;">
+          <div style="display:flex; align-items:center; gap:8px; color:var(--green);">
+            <span>✓</span> Reservations page metrics (occupancy, ADR, RevPAR, sources, loyalty)
+          </div>
+          <div style="display:flex; align-items:center; gap:8px; color:var(--green);">
+            <span>✓</span> Email SLA chips + ghost confirmation detection
+          </div>
+          <div style="display:flex; align-items:center; gap:8px; color:var(--green);">
+            <span>✓</span> Paginated table (50/page) with prev/next controls
+          </div>
+          <div style="display:flex; align-items:center; gap:8px; color:var(--green);">
+            <span>✓</span> Collapsible rows with linked email thread detail
+          </div>
+          <div style="display:flex; align-items:center; gap:8px; color:var(--green);">
+            <span>✓</span> Overlap booking prevention (HTTP 409)
+          </div>
+          <div style="display:flex; align-items:center; gap:8px; color:var(--green);">
+            <span>✓</span> WO scheduling by on-shift Front Desk agent
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+  <div style="height:4px; background:linear-gradient(90deg, var(--purple), var(--cyan), var(--green));"></div>
+</section>
+
+</div><!-- /deck -->
+
+<!-- Nav dots -->
+<nav id="counter"></nav>
+
+<!-- Prev/Next buttons -->
+<button id="prev-btn" onclick="go(-1)">‹</button>
+<button id="next-btn" onclick="go(1)">›</button>
+
+<div id="hint">← → Space · F fullscreen</div>
+
+<script>
+const slides = Array.from(document.querySelectorAll('.slide'))
+const bar    = document.getElementById('progress-bar')
+const ctr    = document.getElementById('counter')
+let cur = 0
+
+function buildDots() {
+  ctr.innerHTML = ''
+  slides.forEach((_, i) => {
+    const d = document.createElement('div')
+    d.className = 'dot' + (i === cur ? ' on' : '')
+    d.onclick = () => goTo(i)
+    ctr.appendChild(d)
+  })
+}
+
+function goTo(n) {
+  if (n === cur) return
+  slides[cur].classList.remove('active')
+  slides[cur].classList.add('exit')
+  setTimeout(() => slides[n - 1 >= 0 ? (cur > n ? n : cur) : cur]?.classList.remove('exit'), 450)
+  // clean up all exit classes after transition
+  const prev = cur
+  cur = n
+  setTimeout(() => slides[prev].classList.remove('exit'), 460)
+  slides[cur].classList.add('active')
+  bar.style.width = ((cur + 1) / slides.length * 100) + '%'
+  buildDots()
+  document.getElementById('prev-btn').style.opacity = cur === 0 ? '.25' : '1'
+  document.getElementById('next-btn').style.opacity = cur === slides.length - 1 ? '.25' : '1'
+}
+
+function go(dir) {
+  const n = Math.max(0, Math.min(slides.length - 1, cur + dir))
+  if (n !== cur) goTo(n)
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); go(1) }
+  if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1) }
+  if (e.key === 'f' || e.key === 'F') document.documentElement.requestFullscreen?.()
+})
+
+// init
+buildDots()
+bar.style.width = (1 / slides.length * 100) + '%'
+document.getElementById('prev-btn').style.opacity = '.25'
+</script>
+</body>
+</html>
